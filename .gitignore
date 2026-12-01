@@ -1,0 +1,33 @@
+# Environnement et secrets (NE JAMAIS COMMITTER)
+.env
+.env.backup
+.env.production
+*.key
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Laravel Backend
+school_attendance_api/vendor/
+school_attendance_api/node_modules/
+school_attendance_api/storage/logs/*.log
+school_attendance_api/storage/framework/cache/*
+school_attendance_api/storage/framework/sessions/*
+school_attendance_api/storage/framework/views/*
+school_attendance_api/bootstrap/cache/*.php
+school_attendance_api/.phpunit.cache/
+school_attendance_api/.phpunit.result.cache
+
+# Flutter Frontend
+school_attendance_app/build/
+school_attendance_app/.dart_tool/
+school_attendance_app/.pub-cache/
+school_attendance_app/.pub/
+school_attendance_app/.flutter-plugins-dependencies
+school_attendance_app/android/.gradle/
+school_attendance_app/android/local.properties
+school_attendance_app/windows/flutter/ephemeral/
+*.log
