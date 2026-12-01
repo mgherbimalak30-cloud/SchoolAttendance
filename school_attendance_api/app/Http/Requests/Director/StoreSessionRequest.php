@@ -26,6 +26,7 @@ class StoreSessionRequest extends FormRequest
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'room' => ['required', 'string', 'max:50'],
             'status' => ['nullable', 'string', Rule::in(['PLANIFIEE', 'EFFECTUEE', 'ANNULEE'])],
+            'repeat_weeks' => ['nullable', 'integer', 'min:1', 'max:30'],
         ];
     }
 

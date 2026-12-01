@@ -456,4 +456,45 @@ class DirectorPedagogyTest extends TestCase
             ]);
         $this->assertStringContainsString('inscrit(s) avec succès', $resBulk->json('message'));
     }
+
+    /**
+     * 10. Test planification récurrente (repeat_weeks) et duplication d'une semaine d'emploi du temps
+     */
+    public function test_director_can_schedule_recurring_and_duplicate_week(): void
+    {
+        $directorToken = $this->authenticateAs('directeur@schoolattendance.test');
+        $assignment = TeachingAssignment::first();
+        $baseMonday = now()->next('Monday')->addWeeks(8)->format('Y-m-d');
+
+        // 1. Créer une séance répétée sur 3 semaines consécutives
+        $resRec = $this->withToken($directorToken)->postJson('/api/director/sessions', [
+            'teaching_assignment_id' => $assignment->id,
+            'session_date' => $baseMonday,
+            'start_time' => '10:00',
+            'end_time' => '12:00',
+            'room' => 'Amphi Rec',
+            'repeat_weeks' => 3,
+        ]);
+        $resRec->assertStatus(201)
+            ->assertJsonPath('created_count', 3);
+
+        // Vérifier que les 3 dates existent bien en base
+        $this->assertEquals(
+            3,
+            Session::where('teaching_assignment_id', $assignment->id)
+                ->where('room', 'Amphi Rec')
+                ->count()
+        );
+
+        // 2. Dupliquer la 3ème semaine vers la 4ème semaine (+1 semaine)
+        $thirdWeekStart = \Carbon\Carbon::parse($baseMonday)->addWeeks(2)->format('Y-m-d');
+        $resDup = $this->withToken($directorToken)->postJson('/api/director/timetable/duplicate-week', [
+            'source_week_start' => $thirdWeekStart,
+            'weeks_count' => 1,
+            'class_id' => $assignment->class_id,
+        ]);
+        $resDup->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.created_count', 1);
+    }
 }

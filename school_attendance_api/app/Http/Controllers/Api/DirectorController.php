@@ -1746,42 +1746,65 @@ class DirectorController extends Controller
 
         $startTime = strlen($request->start_time) === 5 ? $request->start_time . ':00' : $request->start_time;
         $endTime = strlen($request->end_time) === 5 ? $request->end_time . ':00' : $request->end_time;
+        $repeatWeeks = max(1, min(30, (int) $request->input('repeat_weeks', 1)));
 
-        // Contrôle des conflits d'horaires
-        $conflict = $this->checkSessionConflicts(
-            $assignment->class_id,
-            $assignment->teacher_id,
-            $request->session_date,
-            $startTime,
-            $endTime
-        );
-        if ($conflict) {
-            return $conflict;
+        // Construire toutes les dates cibles (+0 semaine, +1 semaine, ...)
+        $baseDate = \Carbon\Carbon::parse($request->session_date);
+        $targetDates = [];
+        for ($w = 0; $w < $repeatWeeks; $w++) {
+            $targetDates[] = $baseDate->copy()->addWeeks($w)->format('Y-m-d');
         }
 
-        $session = Session::create([
-            'teaching_assignment_id' => $assignmentId,
-            'session_date' => $request->session_date,
-            'start_time' => $startTime,
-            'end_time' => $endTime,
-            'room' => $request->room,
-            'status' => $request->input('status', 'PLANIFIEE'),
-        ]);
+        // Contrôle préalable des conflits d'horaires sur TOUTES les semaines demandées
+        foreach ($targetDates as $targetDate) {
+            $conflict = $this->checkSessionConflicts(
+                $assignment->class_id,
+                $assignment->teacher_id,
+                $targetDate,
+                $startTime,
+                $endTime
+            );
+            if ($conflict) {
+                return $conflict;
+            }
+        }
+
+        $createdSessions = DB::transaction(function () use ($targetDates, $assignmentId, $startTime, $endTime, $request) {
+            $list = [];
+            foreach ($targetDates as $targetDate) {
+                $list[] = Session::create([
+                    'teaching_assignment_id' => $assignmentId,
+                    'session_date' => $targetDate,
+                    'start_time' => $startTime,
+                    'end_time' => $endTime,
+                    'room' => $request->room,
+                    'status' => $request->input('status', 'PLANIFIEE'),
+                ]);
+            }
+            return $list;
+        });
+
+        $session = $createdSessions[0];
 
         AuditLog::create([
             'user_id' => $request->user()->id,
-            'action' => 'DIRECTOR_CREATE_SESSION',
+            'action' => $repeatWeeks > 1 ? 'DIRECTOR_CREATE_RECURRING_SESSIONS' : 'DIRECTOR_CREATE_SESSION',
             'entity_type' => 'Session',
             'entity_id' => $session->id,
             'old_values' => null,
-            'new_values' => $session->toArray(),
+            'new_values' => array_merge($session->toArray(), ['repeat_weeks' => $repeatWeeks]),
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent(),
         ]);
 
+        $message = $repeatWeeks > 1
+            ? "{$repeatWeeks} séances hebdomadaires planifiées avec succès (chaque semaine à partir du {$targetDates[0]})."
+            : 'Séance de cours planifiée avec succès.';
+
         return response()->json([
             'success' => true,
-            'message' => 'Séance de cours planifiée avec succès.',
+            'message' => $message,
+            'created_count' => count($createdSessions),
             'data' => new SessionResource($session->load(['assignment.subject', 'assignment.schoolClass', 'assignment.teacher.user'])),
         ], 201);
     }
@@ -1983,6 +2006,118 @@ class DirectorController extends Controller
             'message' => 'Emploi du temps global récupéré avec succès.',
             'count' => $sessions->count(),
             'data' => SessionResource::collection($sessions),
+        ], 200);
+    }
+
+    /**
+     * Dupliquer toutes les séances d'une semaine vers la semaine suivante (+7 jours)
+     * en respectant le contrôle des conflits.
+     * POST /api/director/timetable/duplicate-week
+     */
+    public function duplicateWeek(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'source_week_start' => ['required', 'date'],
+            'weeks_count' => ['nullable', 'integer', 'min:1', 'max:12'],
+            'class_id' => ['nullable', 'integer', 'exists:classes,id'],
+            'teacher_id' => ['nullable', 'integer', 'exists:teachers,id'],
+        ]);
+
+        $sourceStart = \Carbon\Carbon::parse($validated['source_week_start'])->startOfDay();
+        $sourceEnd = $sourceStart->copy()->addDays(6);
+        $weeksCount = max(1, min(12, (int) ($validated['weeks_count'] ?? 1)));
+
+        $query = Session::with('assignment')
+            ->whereDate('session_date', '>=', $sourceStart->format('Y-m-d'))
+            ->whereDate('session_date', '<=', $sourceEnd->format('Y-m-d'))
+            ->where('status', '!=', 'ANNULEE');
+
+        if (! empty($validated['class_id'])) {
+            $query->whereHas('assignment', fn($q) => $q->where('class_id', $validated['class_id']));
+        }
+        if (! empty($validated['teacher_id'])) {
+            $query->whereHas('assignment', fn($q) => $q->where('teacher_id', $validated['teacher_id']));
+        }
+
+        $sourceSessions = $query->orderBy('session_date')->orderBy('start_time')->get();
+
+        if ($sourceSessions->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Aucune séance active trouvée sur la semaine sélectionnée à dupliquer.',
+            ], 422);
+        }
+
+        $stats = DB::transaction(function () use ($sourceSessions, $weeksCount) {
+            $created = 0;
+            $skipped = 0;
+
+            for ($w = 1; $w <= $weeksCount; $w++) {
+                foreach ($sourceSessions as $src) {
+                    if (! $src->assignment) {
+                        $skipped++;
+                        continue;
+                    }
+
+                    $targetDate = \Carbon\Carbon::parse($src->session_date)->addWeeks($w)->format('Y-m-d');
+                    $conflict = $this->checkSessionConflicts(
+                        $src->assignment->class_id,
+                        $src->assignment->teacher_id,
+                        $targetDate,
+                        $src->start_time,
+                        $src->end_time
+                    );
+
+                    if ($conflict) {
+                        $skipped++;
+                        continue;
+                    }
+
+                    Session::create([
+                        'teaching_assignment_id' => $src->teaching_assignment_id,
+                        'session_date' => $targetDate,
+                        'start_time' => $src->start_time,
+                        'end_time' => $src->end_time,
+                        'room' => $src->room,
+                        'status' => 'PLANIFIEE',
+                    ]);
+                    $created++;
+                }
+            }
+
+            return ['created' => $created, 'skipped' => $skipped];
+        });
+
+        AuditLog::create([
+            'user_id' => $request->user()->id,
+            'action' => 'DIRECTOR_DUPLICATE_TIMETABLE_WEEK',
+            'entity_type' => 'Session',
+            'entity_id' => 0,
+            'old_values' => null,
+            'new_values' => [
+                'source_week_start' => $sourceStart->format('Y-m-d'),
+                'weeks_count' => $weeksCount,
+                'created_count' => $stats['created'],
+                'skipped_count' => $stats['skipped'],
+            ],
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
+
+        $msg = $stats['created'] > 0
+            ? "{$stats['created']} séance(s) dupliquée(s) avec succès sur les {$weeksCount} semaine(s) suivante(s)."
+            : 'Aucune nouvelle séance créée (tous les créneaux cibles étaient déjà occupés).';
+        if ($stats['created'] > 0 && $stats['skipped'] > 0) {
+            $msg .= " ({$stats['skipped']} créneau(x) en conflit ignoré(s)).";
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $msg,
+            'data' => [
+                'created_count' => $stats['created'],
+                'skipped_count' => $stats['skipped'],
+            ],
         ], 200);
     }
 

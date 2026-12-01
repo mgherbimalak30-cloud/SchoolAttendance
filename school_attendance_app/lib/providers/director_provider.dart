@@ -457,6 +457,33 @@ class DirectorProvider extends ChangeNotifier {
     }
   }
 
+  Future<String?> duplicateWeekTimetable({
+    required String sourceWeekStart,
+    int weeksCount = 1,
+    int? classId,
+    int? teacherId,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final msg = await _directorService.duplicateWeekTimetable(
+        sourceWeekStart: sourceWeekStart,
+        weeksCount: weeksCount,
+        classId: classId,
+        teacherId: teacherId,
+      );
+      _isLoading = false;
+      notifyListeners();
+      return msg;
+    } catch (e) {
+      _errorMessage = ApiService().extractErrorMessage(e);
+      _isLoading = false;
+      notifyListeners();
+      return null;
+    }
+  }
+
   // ─── INSCRIPTIONS D'ÉTUDIANTS & DÉTAIL CLASSE ────────────────────────────────
 
   Future<Map<String, dynamic>?> getClassDetail(int id) async {

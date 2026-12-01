@@ -92,6 +92,91 @@ class _DirectorSessionsScreenState extends State<DirectorSessionsScreen> with Si
     _refreshData();
   }
 
+  Future<void> _showDuplicateWeekDialog() async {
+    int weeksCount = 1;
+    bool isDuplicating = false;
+    final weekEnd = _selectedWeekStart.add(const Duration(days: 6));
+    final sourceLabel = '${_formatDayMonthFr(_selectedWeekStart)} au ${_formatDayMonthFr(weekEnd)}';
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDupState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.copy_all_outlined, color: AppConstants.secondaryColor),
+              SizedBox(width: 10),
+              Expanded(child: Text('Répéter cet emploi du temps', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Dupliquer toutes les séances actives de la semaine du $sourceLabel vers les semaines suivantes (les créneaux déjà occupés seront ignorés).',
+                style: const TextStyle(fontSize: 13, color: AppConstants.textSecondary),
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<int>(
+                initialValue: weeksCount,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre de semaines suivantes *',
+                  prefixIcon: Icon(Icons.repeat_outlined),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('Semaine suivante uniquement (+1 semaine)')),
+                  DropdownMenuItem(value: 2, child: Text('Les 2 semaines suivantes')),
+                  DropdownMenuItem(value: 4, child: Text('Les 4 semaines suivantes (1 mois)')),
+                  DropdownMenuItem(value: 8, child: Text('Les 8 semaines suivantes (2 mois)')),
+                ],
+                onChanged: isDuplicating ? null : (v) => setDupState(() => weeksCount = v ?? 1),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isDuplicating ? null : () => Navigator.pop(ctx),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton.icon(
+              onPressed: isDuplicating
+                  ? null
+                  : () async {
+                      setDupState(() => isDuplicating = true);
+                      final provider = context.read<DirectorProvider>();
+                      final msg = await provider.duplicateWeekTimetable(
+                        sourceWeekStart: _formatDate(_selectedWeekStart),
+                        weeksCount: weeksCount,
+                        classId: _selectedClassId,
+                        teacherId: _selectedTeacherId,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(msg ?? (provider.errorMessage ?? 'Erreur lors de la duplication')),
+                          backgroundColor: msg != null ? AppConstants.statusPresent : AppConstants.statusAbsent,
+                          duration: const Duration(seconds: 4),
+                        ),
+                      );
+                      if (msg != null) {
+                        _changeWeek(7);
+                      }
+                    },
+              icon: isDuplicating
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.copy_all_outlined, size: 18),
+              label: const Text('Dupliquer'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _showSessionFormDialog({SessionModel? existing}) async {
     final provider = context.read<DirectorProvider>();
     // Toujours rafraîchir les classes, matières et enseignants depuis la base de données
@@ -136,6 +221,7 @@ class _DirectorSessionsScreenState extends State<DirectorSessionsScreen> with Si
     final endTimeCtrl = TextEditingController(text: initialEnd);
     final roomCtrl = TextEditingController(text: existing?.room ?? 'Salle 101');
     String status = existing?.status ?? 'PLANIFIEE';
+    int repeatWeeks = 1;
 
     bool isSubmitting = false;
 
@@ -245,6 +331,25 @@ class _DirectorSessionsScreenState extends State<DirectorSessionsScreen> with Si
                       decoration: const InputDecoration(labelText: 'Salle de cours *', prefixIcon: Icon(Icons.room_outlined)),
                       validator: (v) => v == null || v.trim().isEmpty ? 'Salle obligatoire' : null,
                     ),
+                    if (!isEditing) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<int>(
+                        initialValue: repeatWeeks,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Répétition hebdomadaire',
+                          prefixIcon: Icon(Icons.repeat_outlined),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 1, child: Text('1 semaine (séance unique)')),
+                          DropdownMenuItem(value: 2, child: Text('Répéter sur 2 semaines')),
+                          DropdownMenuItem(value: 4, child: Text('Répéter sur 4 semaines (1 mois)')),
+                          DropdownMenuItem(value: 8, child: Text('Répéter sur 8 semaines (2 mois)')),
+                          DropdownMenuItem(value: 12, child: Text('Répéter sur 12 semaines (1 semestre)')),
+                        ],
+                        onChanged: (v) => setDialogState(() => repeatWeeks = v ?? 1),
+                      ),
+                    ],
                     if (isEditing) ...[
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
@@ -297,6 +402,7 @@ class _DirectorSessionsScreenState extends State<DirectorSessionsScreen> with Si
                         'end_time': end,
                         'room': roomCtrl.text.trim(),
                         'status': status,
+                        if (!isEditing) 'repeat_weeks': repeatWeeks,
                       };
 
                       bool ok;
@@ -313,7 +419,11 @@ class _DirectorSessionsScreenState extends State<DirectorSessionsScreen> with Si
                         SnackBar(
                           content: Text(
                             ok
-                                ? (isEditing ? 'Séance mise à jour avec succès' : 'Séance planifiée avec succès !')
+                                ? (isEditing
+                                    ? 'Séance mise à jour avec succès'
+                                    : (repeatWeeks > 1
+                                        ? '$repeatWeeks séances hebdomadaires planifiées avec succès !'
+                                        : 'Séance planifiée avec succès !'))
                                 : (provider.errorMessage ?? 'Erreur lors de l\'enregistrement.'),
                           ),
                           backgroundColor: ok ? AppConstants.statusPresent : AppConstants.statusAbsent,
@@ -478,6 +588,16 @@ class _DirectorSessionsScreenState extends State<DirectorSessionsScreen> with Si
                         onPressed: _goToCurrentWeek,
                         icon: const Icon(Icons.today, size: 16),
                         label: const Text('Cette semaine', style: TextStyle(fontSize: 12)),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _showDuplicateWeekDialog,
+                        icon: const Icon(Icons.copy_all_outlined, size: 16),
+                        label: const Text('Répéter la semaine', style: TextStyle(fontSize: 12)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppConstants.secondaryColor,
+                          side: const BorderSide(color: AppConstants.secondaryColor),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        ),
                       ),
                     ],
                   ),

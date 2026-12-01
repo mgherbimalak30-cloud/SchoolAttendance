@@ -144,6 +144,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/sessions/{id}', [\App\Http\Controllers\Api\DirectorController::class, 'deleteSession']);
         Route::patch('/sessions/{id}/cancel', [\App\Http\Controllers\Api\DirectorController::class, 'cancelSession']);
         Route::get('/timetable', [\App\Http\Controllers\Api\DirectorController::class, 'timetable']);
+        Route::post('/timetable/duplicate-week', [\App\Http\Controllers\Api\DirectorController::class, 'duplicateWeek']);
 
         // 4. Réclamations litigieuses & Décisions
         Route::get('/complaints', [\App\Http\Controllers\Api\DirectorController::class, 'complaints']);

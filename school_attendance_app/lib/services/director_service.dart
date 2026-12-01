@@ -167,6 +167,21 @@ class DirectorService {
     return rawList.map((item) => SessionModel.fromJson(item)).toList();
   }
 
+  Future<String> duplicateWeekTimetable({
+    required String sourceWeekStart,
+    int weeksCount = 1,
+    int? classId,
+    int? teacherId,
+  }) async {
+    final response = await _api.client.post('/director/timetable/duplicate-week', data: {
+      'source_week_start': sourceWeekStart,
+      'weeks_count': weeksCount,
+      'class_id': ?classId,
+      'teacher_id': ?teacherId,
+    });
+    return response.data['message']?.toString() ?? 'Semaine dupliquée avec succès.';
+  }
+
   // --- INSCRIPTIONS & AFFECTATIONS ---
   Future<List<dynamic>> getClassStudents(int classId, {String? search}) async {
     final queryParams = <String, dynamic>{};
