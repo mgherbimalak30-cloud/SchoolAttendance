@@ -26,7 +26,9 @@ class _AttendanceTakingScreenState extends State<AttendanceTakingScreen> {
     if (!_initialized) {
       _session = ModalRoute.of(context)!.settings.arguments as SessionModel;
       _initialized = true;
-      _loadRoster();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadRoster();
+      });
     }
   }
 

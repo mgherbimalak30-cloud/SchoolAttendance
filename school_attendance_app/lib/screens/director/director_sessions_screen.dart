@@ -435,6 +435,7 @@ class _DirectorSessionsScreenState extends State<DirectorSessionsScreen> with Si
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab_director_sessions',
         onPressed: () => _showSessionFormDialog(),
         icon: const Icon(Icons.add, color: Colors.white),
         label: const Text('Planifier une séance', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),

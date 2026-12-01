@@ -267,6 +267,7 @@ class _DirectorSubjectsScreenState extends State<DirectorSubjectsScreen> {
             ),
       floatingActionButton: widget.embedded
           ? FloatingActionButton.extended(
+              heroTag: 'fab_director_subjects',
               onPressed: () => _showSubjectDialog(),
               icon: const Icon(Icons.add, color: Colors.white),
               label: const Text('Nouvelle matière', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),

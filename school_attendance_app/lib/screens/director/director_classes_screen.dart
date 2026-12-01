@@ -736,6 +736,7 @@ class _DirectorClassesScreenState extends State<DirectorClassesScreen> {
             ),
       floatingActionButton: widget.embedded
           ? FloatingActionButton.extended(
+              heroTag: 'fab_director_classes',
               onPressed: () => _showClassDialog(),
               icon: const Icon(Icons.add, color: Colors.white),
               label: const Text('Nouvelle classe', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
