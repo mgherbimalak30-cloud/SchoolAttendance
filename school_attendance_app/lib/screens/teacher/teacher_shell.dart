@@ -31,7 +31,6 @@ class _TeacherShellState extends State<TeacherShell> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<TeacherProvider>().loadDashboard();
-      context.read<TeacherProvider>().loadCourses();
     });
   }
 
